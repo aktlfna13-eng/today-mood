@@ -1,6 +1,7 @@
 import {
   moods,
-  expressionScores,
+  personalizedScores,
+  poseStrength,
   fromScores,
   mismatch,
   systemPrompt,
@@ -19,6 +20,7 @@ let state = null,
   lastDetect = 0,
   lastLog = 0,
   baseline = {},
+  examples = {},
   currentBlend = {},
   calibration = null,
   breathTimer = null,
@@ -466,20 +468,37 @@ function detect() {
         if (calibration) {
           calibration.samples.push(currentBlend);
           $("calibrationStatus").textContent =
-            `보정 중 ${calibration.samples.length}/20 · 편안한 표정을 유지해주세요`;
+            `보정 중 ${calibration.samples.length}/20 · ${calibration.label} 표정을 유지해주세요`;
           if (calibration.samples.length >= 20) {
-            baseline = Object.fromEntries(
+            const sample = Object.fromEntries(
               Object.keys(currentBlend).map((k) => [
                 k,
                 calibration.samples.reduce((s, b) => s + b[k], 0) /
                   calibration.samples.length,
               ]),
             );
+            if (calibration.id === "neutral") {
+              baseline = sample;
+              examples = {};
+              $("calibrationStatus").textContent =
+                "무표정 보정 완료 · 원하는 표정을 지은 뒤 해당 등록 버튼을 누르세요.";
+            } else if (poseStrength(sample, baseline) < 0.08) {
+              $("calibrationStatus").textContent =
+                "무표정과 움직임 차이가 작아요. 표정을 먼저 지은 뒤 다시 등록해주세요.";
+            } else {
+              examples[calibration.id] = sample;
+              $("calibrationStatus").textContent =
+                calibration.label +
+                " 등록 완료 · 등록한 표정: " +
+                moods
+                  .filter((m) => examples[m.id])
+                  .map((m) => m.label)
+                  .join(", ");
+            }
             calibration = null;
-            $("calibrationStatus").textContent = "무표정 기준 보정 완료";
           }
         }
-        let scores = expressionScores(currentBlend, baseline);
+        let scores = personalizedScores(currentBlend, baseline, examples);
         if (state?.source === "표정 추정" && state.scores)
           scores = scores.map((n, i) => n * 0.25 + state.scores[i] * 0.75);
         setState({ ...fromScores(scores), source: "표정 추정" });
@@ -522,10 +541,22 @@ function detect() {
 }
 $("calibrate").onclick = () => {
   if (stream) {
-    baseline = {};
-    calibration = { samples: [] };
+    calibration = { id: "neutral", label: "편안한", samples: [] };
   }
 };
+for (const mood of moods.filter((m) => m.id !== "calm")) {
+  const button = document.createElement("button");
+  button.className = "quiet";
+  button.textContent = mood.label + " 등록";
+  button.onclick = () => {
+    if (!stream || !Object.keys(baseline).length) {
+      toast("카메라를 켜고 무표정 기준을 먼저 보정해주세요.");
+      return;
+    }
+    calibration = { id: mood.id, label: mood.label, samples: [] };
+  };
+  $("poseControls").append(button);
+}
 function stopBreath() {
   clearInterval(breathTimer);
   breathTimer = null;
@@ -763,6 +794,7 @@ $("reset").onclick = () => {
   logs = [];
   lastContext = { isIncongruent: false, textValence: 0 };
   baseline = {};
+  examples = {};
   $("incongruence").hidden = true;
   $("chat").replaceChildren();
   message("assistant", "새로운 마음 기록을 시작해요. 지금 기분을 들려주세요.");

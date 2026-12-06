@@ -243,7 +243,8 @@ summary {
   background: #f3f5f0;
   align-self: flex-start;
   font-size: 15px;
-  white-space: pre-wrap;
+  white-space: normal;
+  flex-shrink: 0;
   overflow-wrap: anywhere;
 }
 .message p {
@@ -604,4 +605,14 @@ dialog select {
   background: #fafbf8;
   border: 1px solid var(--line);
   border-radius: 12px;
+}
+
+.message p {
+  white-space: pre-line;
+}
+#poseControls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
 }

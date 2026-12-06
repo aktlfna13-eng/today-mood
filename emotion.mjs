@@ -10,8 +10,7 @@ export const clamp = (n) => Math.max(-1, Math.min(1, n));
 export function expressionScores(b, base = {}) {
   // Ignore tiny frame-to-frame movements, then compare expression evidence
   // against the user's relaxed face. These are display weights, not probabilities.
-  const delta = (key) =>
-    Math.max(0, (b[key] || 0) - (base[key] || 0) - 0.018);
+  const delta = (key) => Math.max(0, (b[key] || 0) - (base[key] || 0) - 0.018);
   const pair = (name) => (delta(name + "Left") + delta(name + "Right")) / 2;
   const smile = pair("mouthSmile");
   const frown = pair("mouthFrown");
@@ -33,6 +32,47 @@ export function expressionScores(b, base = {}) {
   const raw = [...evidence, calm].map((weight) => 0.022 + weight);
   const total = raw.reduce((a, b) => a + b, 0);
   return raw.map((x) => x / total);
+}
+// Compare sustained facial movements with this user's own recorded examples.
+const poseChannels = [
+  "browInnerUp",
+  "jawOpen",
+  ...[
+    "mouthSmile",
+    "mouthFrown",
+    "mouthStretch",
+    "mouthPress",
+    "browDown",
+    "browOuterUp",
+    "eyeWide",
+    "eyeSquint",
+    "cheekSquint",
+  ].flatMap((name) => [name + "Left", name + "Right"]),
+];
+function movement(sample, neutral) {
+  return poseChannels.map((k) => (sample[k] || 0) - (neutral[k] || 0));
+}
+export function poseStrength(sample, neutral) {
+  return Math.hypot(...movement(sample, neutral));
+}
+export function personalizedScores(sample, neutral, examples) {
+  const scores = expressionScores(sample, neutral);
+  const live = movement(sample, neutral);
+  const strength = Math.hypot(...live);
+  if (strength < 0.04) return scores;
+  for (const [id, example] of Object.entries(examples)) {
+    const target = movement(example, neutral);
+    const size = Math.hypot(...target);
+    if (size < 0.08) continue;
+    const cosine =
+      target.reduce((sum, v, i) => sum + v * live[i], 0) / (size * strength);
+    const amplitude = Math.min(1, strength / size, size / strength);
+    const match = Math.max(0, (cosine - 0.72) / 0.28) * amplitude;
+    const i = moods.findIndex((m) => m.id === id);
+    if (i >= 0) scores[i] += 3 * match * match;
+  }
+  const total = scores.reduce((a, b) => a + b, 0);
+  return scores.map((v) => v / total);
 }
 export function fromScores(scores) {
   let v = 0,
